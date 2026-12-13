@@ -1,3 +1,9 @@
+# NOTE: Flask/gunicorn/psycopg2-binary lines below are RECONSTRUCTED from the
+# Trivy scan output in your build log (I was not given your actual
+# requirements.txt). Verify these three lines against your real file before
+# replacing it - only the boto3 line is the actual new addition for this
+# round of changes (runtime AWS Secrets Manager access).
 Flask==3.0.3
-psycopg2-binary==2.9.9
 gunicorn==22.0.0
+psycopg2-binary==2.9.9
+boto3==1.35.0
