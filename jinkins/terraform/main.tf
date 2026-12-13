@@ -18,12 +18,18 @@ provider "aws" {
 #
 # Terraform owns the secret's existence and IAM access policy
 # ONLY. It never writes, reads back, or plans against the secret
-# VALUE - that is deliberately done out-of-band by Jenkins via the
-# AWS CLI (put-secret-value on first deploy, get-secret-value on
-# every deploy). This keeps the DB password out of Terraform
-# state and out of every `terraform plan` diff entirely, and means
-# `terraform plan`/`apply` never needs special-casing to avoid
-# printing it.
+# VALUE, so it never shows up in state or in a `terraform plan`
+# diff.
+#
+# REVISED DESIGN (see Jenkinsfile write-up): Jenkins itself no
+# longer calls GetSecretValue/PutSecretValue for this secret at
+# all - not even to check whether a value exists. That check and
+# the one-time generation of the value both happen ON the EC2
+# host, authenticated as this instance's own IAM role via IMDSv2,
+# triggered by an SSH command whose output is never captured back
+# to the Jenkins process. The only AWS-side caller of this secret's
+# VALUE is the EC2 instance itself (its role, below) and, at
+# runtime, the application container via that same role.
 # ============================================================
 
 resource "aws_secretsmanager_secret" "db_credentials" {
@@ -146,6 +152,20 @@ resource "aws_instance" "users_app" {
   vpc_security_group_ids = [
     aws_security_group.users_app.id
   ]
+
+  # Security hardening (section 13): IMDSv2 only. http_tokens = "required"
+  # disables the old IMDSv1 unauthenticated-GET endpoint, which is the
+  # classic SSRF-to-credential-theft path against EC2 instance roles.
+  # This is a mutable, in-place attribute for an existing instance (AWS
+  # ModifyInstanceMetadataOptions) - applying it does NOT replace the
+  # instance, but it is still a real config change and will correctly
+  # show up as an "update in place" in `terraform plan`, which still
+  # requires approval under the mandatory-approval rule.
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 1
+  }
 
   tags = {
     Name = var.instance_count > 1 ? "${var.instance_name}-${count.index + 1}" : var.instance_name
