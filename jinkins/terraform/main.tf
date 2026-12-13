@@ -161,10 +161,21 @@ resource "aws_instance" "users_app" {
   # instance, but it is still a real config change and will correctly
   # show up as an "update in place" in `terraform plan`, which still
   # requires approval under the mandatory-approval rule.
+  #
+  # http_put_response_hop_limit = 2, NOT 1: the IMDSv2 token request from
+  # inside app.py's boto3 client has to cross one extra network hop -
+  # container -> docker0 bridge -> host -> IMDS - versus a process running
+  # directly on the host. With hop_limit = 1 that PUT is dropped before it
+  # reaches 169.254.169.254, boto3 silently gets no credentials, and the
+  # app's Secrets Manager call fails - this is exactly what caused `/ready`
+  # to report "database":"unreachable" in the first deploy under this
+  # design (the app itself was healthy; it just could not authenticate to
+  # fetch its DB password). AWS's own guidance for containerized workloads
+  # is hop_limit = 2 for this reason.
   metadata_options {
     http_endpoint               = "enabled"
     http_tokens                 = "required"
-    http_put_response_hop_limit = 1
+    http_put_response_hop_limit = 2
   }
 
   tags = {
